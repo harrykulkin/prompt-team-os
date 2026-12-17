@@ -1,8 +1,10 @@
 # Your Personal AI Team OS
-### Stop Choosing One AI CLI. Put Them All in One Group Chat — and "Vibe Work" from Anywhere
+### Beyond Vibe Coding — This Is Vibe Life. Still Doing a Digital Detox? I Do a Digital Megadose.
 
 > **Wait — which AI CLI is actually the best right now? Claude Code? Codex? Antigravity? Grok? Meta?**
 > **Don't pick one. Put all of them into a single group chat, toss a casual sentence like you're vibe coding, and carry your own AI secretary team in your pocket — locked behind your phone's fingerprint.**
+>
+> *P.S. Still opening Notion or Obsidian? Still tapping calendar widgets and scrolling Telegram news feeds yourself? Stop pulling info — your AI crew reads your day and spoon-feeds only what actually matters right to your front screen.*
 
 ---
 
@@ -88,6 +90,10 @@ Subclass `ConnectorPlugin` from `f1_tui/adapter.py` (see `plugins/example_plugin
 ---
 
 ## 한국어 스토리 & 소개 (비공대생 · 바이브 워킹 가이드)
+
+> **"바이브 코딩을 넘어선 바이브 라이프 — 아직도 디지털 디톡스 하니? 난 디지털 메가도스한다."**
+>
+> *P.S. 아직도 노션·옵시디언·구글 캘린더 위젯·텔레그램 뉴스 피드를 직접 뒤지시나요? 매일 알아서 내 니즈에 딱 맞춰 떠먹여 주는 '알잘딱깔센' 비서봇.*
 
 ### 1장 — AI CLI 단톡방 (CCCC 기반)
 > **"어떤 AI CLI가 제일 좋은지 모르겠다면? 고르지 말고 다 모아 단톡방 차리면 끝."**
