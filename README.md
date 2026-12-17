@@ -22,6 +22,8 @@ You shouldn't have to juggle Slack, KakaoTalk, Telegram, email, RSS news, and fi
 
 ### 3. Carry Your Own Pocket Secretary Team (Powered by CCCC)
 > *"Skip the intimidating buzzwords like 'second brain' or 'agent orchestration.' Simply team up helpers like Muse, Dot, and Pickle with your favorite AI CLIs — and bring your personal assistant crew everywhere on your phone."*
+>
+> *"Like **Inside Out**, **Elemental**, or **Yumi's Cells** — loyal little allies living in your corner, working and speaking up for your life. Want to actually hear your own 'brain cells' team up and talk back?"*
 
 Under the hood, an allowlisted phone bridge (`phone_bridge`) quietly turns incoming handset alerts into clean notes (dropping noisy banners and OTP/login codes right on your phone before anything leaves your device). You don't need to remember pipelines or vector databases: your assistants simply stay caught up on what matters and travel with you on mobile.
 
@@ -107,6 +109,8 @@ Claude Code, Codex, Antigravity, Grok, Meta 등 잘하는 게 다른 AI CLI들�
 
 ### 3장 — 내 비서 '팀' 데리고 다니기 (CCCC 기반)
 > **"세컨드 브레인, 에이전트 같은 어려운 용어 몰라도 됩니다. 그냥 Muse · Dot · Pickle 같은 비서 캐릭터와 여러 AI CLI를 묶어 내 전용 비서팀을 꾸려 폰으로 데리고 다닙니다."**
+>
+> *"〈인사이드 아웃〉처럼, 〈엘리멘탈〉처럼, 〈유미의 세포들〉처럼 — 내 편에서 함께 고민하고 움직이는 내 삶의 진정한 우군들. 내 안의 세포들의 목소리를 직접 듣고 싶다면?"*
 
 허용된 폰 알림만 단말에서 OTP/인증번호를 걸러 깔끔하게 정리해 두기 때문에(`phone_bridge`), 복잡한 설정이나 크롤링 없이 비서팀이 내 맥락을 챙겨 모바일로 이어줍니다.
 
