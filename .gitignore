@@ -1,0 +1,14 @@
+.env
+config.json
+state/
+workspace/
+__pycache__/
+*.pyc
+*.pyo
+*.apk
+*.keystore
+*.p12
+*.jks
+build/
+.gradle/
+.idea/

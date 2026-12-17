@@ -1,0 +1,32 @@
+{
+  "actors": [
+    "DevBot",
+    "OpsBot",
+    "ReviewerBot"
+  ],
+  "decision_gate": {
+    "base_url": "http://127.0.0.1:8787/gate/decide",
+    "exec_url": "http://127.0.0.1:8787/gate/exec",
+    "socket_path": "/var/run/starter/gate.sock",
+    "terminal_approve_allowed": false
+  },
+  "feeds": [
+    {
+      "name": "HNFrontpage",
+      "url": "https://hnrss.org/frontpage"
+    }
+  ],
+  "social_channels": {
+    "threads": {
+      "package": "com.example.threads",
+      "raw_base": "raw/threads"
+    },
+    "social_photo": {
+      "package": "com.example.social",
+      "raw_base": "raw/social"
+    }
+  },
+  "plugins": [
+    "plugins.example_plugin:ExampleConnectorPlugin"
+  ]
+}
