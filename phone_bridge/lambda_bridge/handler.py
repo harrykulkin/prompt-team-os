@@ -17,6 +17,17 @@ SKIP_CODE_RE = re.compile(
     r"보안\s*코드|로그인\s*(?:코드|승인)|2단계\s*인증|비밀번호\s*(?:재설정|변경)",
     re.I,
 )
+NAV_NOISE_RE = re.compile(
+    r"\bturn\s+(?:left|right)\b|\bnavigating\b|route\s+guidance|minutes\s+away|\beta\b|"
+    r"길\s*안내|내비게이션|경로\s*안내|이동\s*중|도착\s*예정",
+    re.I,
+)
+RESERVATION_ALLOW_RE = re.compile(
+    r"reservation|booking|confirmed|cancelled|canceled|reminder|appointment|"
+    r"예약|방문|일정|확정|취소|리마인드",
+    re.I,
+)
+RESERVATION_CHANNELS = frozenset({"maps", "booking", "reservations"})
 
 
 _VALID_CHANNEL_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -57,6 +68,8 @@ def verify_shared_key(provided: str | None, expected: str | None) -> bool:
 def clean_record(item: dict[str, Any], allowlist: dict[str, str], now_ms: int) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
+    if item.get("ongoing") is True:
+        return None
     pkg = str(item.get("pkg") or "").strip()
     channel = allowlist.get(pkg)
     if not channel:
@@ -67,7 +80,10 @@ def clean_record(item: dict[str, Any], allowlist: dict[str, str], now_ms: int) -
     redacted = redact_item(item)
     title = " ".join(str(redacted.get("title") or "").split())[:300]
     text = " ".join(str(redacted.get("text") or "").split())[:2000]
-    if not (title or text) or SKIP_CODE_RE.search(f"{title}\n{text}"):
+    combined = f"{title}\n{text}"
+    if not (title or text) or SKIP_CODE_RE.search(combined) or NAV_NOISE_RE.search(combined):
+        return None
+    if channel in RESERVATION_CHANNELS and not RESERVATION_ALLOW_RE.search(combined):
         return None
     return {
         "type": channel,

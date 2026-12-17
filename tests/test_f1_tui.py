@@ -1,7 +1,7 @@
 """Standalone tests for f1_tui core, adapter plugins, and relax/social feeds."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -124,6 +124,65 @@ class TestF1Tui(unittest.TestCase):
             self.assertFalse(any(str(m["id"]).startswith("relax:") for m in app.display_messages))
             app.handle_slash("/social off")
             self.assertNotIn("social:s1", [m["id"] for m in app.display_messages])
+
+    def test_shift_enter_wheel_scroll_and_three_split_layout_modes(self):
+        app = GenericF1App()
+        self.assertTrue(app.show_scrollbars)
+        self.assertEqual(app.handle_prompt_key("hello", "\x1b[13;2u"), {"action": "newline", "text": "hello\n", "submitted": False})
+        self.assertEqual(app.handle_prompt_key("hello", "\x1b[27;2;13~"), {"action": "newline", "text": "hello\n", "submitted": False})
+        self.assertEqual(app.handle_prompt_key("hello", "\r"), {"action": "submit", "text": "hello", "submitted": True})
+
+        app.feed_scroll.vertical_scroll = 10
+        app.feed_scroll.focus_area = "prompt"
+        app.feed_scroll.selected_idx = 4
+        st = app.handle_wheel("feed", "SCROLL_UP", max_offset=10, step=3)
+        self.assertEqual((st.vertical_scroll, st.auto_follow_bottom, st.focus_area, st.selected_idx), (7, False, "prompt", 4))
+        st = app.handle_wheel("feed", "SCROLL_DOWN", max_offset=10, step=5)
+        self.assertEqual((st.vertical_scroll, st.auto_follow_bottom), (10, True))
+
+        # Search (Ctrl+F) and compose default to 3-split narrow mode; only Ctrl+W enables wide mode
+        self.assertFalse(app.open_search())
+        self.assertFalse(app.open_compose())
+        self.assertTrue(app.toggle_wide())
+        self.assertFalse(app.close_compose())
+        self.assertTrue(app.close_search() is False)
+
+    def test_compact_week_schedule_and_flexible_sidebar_helper_tiers(self):
+        app = GenericF1App()
+        ws = date(2026, 12, 14)
+        compact = app.render_week_schedule(ws, {date(2026, 12, 17): ["10:00 Standup"]})
+        full = app.render_week_schedule(ws, {date(2026, 12, 17): ["10:00 Standup"]}, omit_empty=False)
+        self.assertLess(len(compact), len(full))
+        self.assertEqual(len(app.render_week_schedule(ws, {})), 2)  # header + 1-line empty notice
+
+        # Compact week schedule frees rows so side avatar stays visible while active helper shrinks/yields
+        tight = app.compute_sidebar_layout(terminal_rows=45, room_count=30, calendar_lines=14, right_avatar_shown=False, has_active_helper=True)
+        self.assertEqual(tight["side_avatar_rows"], 15)
+        self.assertIsNone(tight["helper_tier"])
+
+        week_only = app.compute_sidebar_layout(terminal_rows=51, room_count=30, calendar_lines=3, right_avatar_shown=False, has_active_helper=True)
+        self.assertEqual(week_only["side_avatar_rows"], 15)
+        self.assertEqual(week_only["helper_tier"], ("spot", "11x14", 9))
+
+    def test_social_inbox_filters_navigation_noise(self):
+        with tempfile.TemporaryDirectory() as ws:
+            now_iso = datetime.now(timezone.utc).isoformat()
+            (Path(ws) / "state").mkdir(parents=True)
+            (Path(ws) / "state" / "social_inbox.json").write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            {"id": "nav1", "platform": "maps", "at": now_iso, "title": "Maps", "text": "Turn left in 100m, ETA 4 min"},
+                            {"id": "res1", "platform": "maps", "at": now_iso, "title": "Maps", "text": "Dinner reservation confirmed 19:00"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            app = GenericF1App(load_config(workspace_dir=ws))
+            ids = [m["id"] for m in app.refresh_feed()]
+            self.assertIn("social:res1", ids)
+            self.assertNotIn("social:nav1", ids)
 
     def test_attachment_guard_and_cli_smoke(self):
         self.assertTrue(is_safe_attachment_path("notes/screenshot.png"))

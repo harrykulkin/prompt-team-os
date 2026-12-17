@@ -38,6 +38,11 @@ SOCIAL_SKIP_RE = re.compile(
     r"보안\s*코드|로그인\s*(?:코드|승인|시도)|2단계\s*인증|비밀번호\s*(?:재설정|변경|찾기)",
     re.I,
 )
+NAV_NOISE_RE = re.compile(
+    r"\bturn\s+(?:left|right)\b|\bnavigating\b|route\s+guidance|minutes\s+away|\beta\b|"
+    r"길\s*안내|내비게이션|경로\s*안내|이동\s*중|도착\s*예정",
+    re.I,
+)
 
 
 def _clip(text: Any, limit: int) -> str:
@@ -355,7 +360,8 @@ def load_social_feed_items(
             continue
         title = _clip(x.get("title"), 100)
         body = _clip(x.get("text"), 100)
-        if not (title or body) or SOCIAL_SKIP_RE.search(f"{title}\n{body}"):
+        combined = f"{title}\n{body}"
+        if not (title or body) or SOCIAL_SKIP_RE.search(combined) or NAV_NOISE_RE.search(combined):
             continue
         epoch = _parse_iso_epoch(x.get("at"))
         if max_age_hours > 0 and (epoch is None or epoch < cutoff):

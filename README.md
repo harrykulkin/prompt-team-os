@@ -75,6 +75,11 @@ python3 scripts/security_scan.py .
 
 Subclass `ConnectorPlugin` from `f1_tui/adapter.py` (see `plugins/example_plugin.py`) and register `plugins.your_plugin:YourPlugin` in `config.json`. Domain-specific tools and credentials stay completely outside core.
 
+### 4. Ergonomic F1 UX, Reservation Filtering & 3-Stage Backup SLA
+- **Calm F1 Controls (`f1_tui/ui_behavior.py`)**: `Shift+Enter` inserts newlines without accidental submit (`Enter` sends); feed/prompt scrollbars support mouse-wheel scrolling without shifting focus or triggering text selection; weekly schedule cards omit empty days (collapsing empty weeks to 1 line) so sidebar avatars stay visible while shrinking helper badges gracefully (`30x26` → `22x20` → `11x14` → `11x10`); search (`Ctrl+F`) and compose stay in the center 3-split pane unless manually toggled with `Ctrl+W`.
+- **Smart Phone Bridge Filter (`phone_bridge/lambda_bridge/handler.py`, `f1_tui/relax_feed.py`)**: Drops ongoing turn-by-turn navigation banners and OTP/security codes while forwarding high-signal social replies and confirmed/canceled/reminder reservation alerts.
+- **3-Stage Assistant Backup (`f1_tui/life_escalation.py`)**: Tracks interactive requests (`0o600`, skipping `brief-*` digests) so unanswered items automatically fail over from `BotA` (4m) → `BotB` (4m) → `LocalFallback` within a 10-minute SLA.
+
 ---
 
 ## Hardened Security & Threat Model
@@ -118,3 +123,8 @@ Claude Code, Codex, Antigravity, Grok, Meta 등 잘하는 게 다른 AI CLI들�
 > **"절대 아님! 오픈소스 폰 앱 + 프라이빗 Tailnet + 패스키(지문) 가드라 위험·민감 작업은 내 지문 없인 한 줄도 못 움직이고, 비서가 알기 쉽게 말로 딱 정리해 보고합니다."**
 
 로컬 봇 채널(`local-bot`)에서 들어오는 승인 요청은 헤더를 조작해도 무조건 `HTTP 403`으로 막히며, 오직 분리된 패스키 게이트(`m_gate`, `passkey-net`)에서 내 지문 인증을 통과한 SHA-256 해시 잠금 작업만 실행됩니다.
+
+### 새로 추가된 핵심 패턴 (F1 UX · 노이즈 필터 · 3단계 백업)
+- **F1 편의성 (`f1_tui/ui_behavior.py`)**: `Shift+Enter` 줄바꿈(일반 `Enter`만 전송), 채팅/프롬프트 스크롤바 + 선택 없는 마우스 휠 스크롤, 빈 날 생략 주간 일정표 + 소형 세포/헬퍼 티어(`11x14`/`11x10`) 유도리 사이드바, `Ctrl+F` 검색·작성창 기본 3분할(수동 `Ctrl+W` 시에만 확장).
+- **푸시 노이즈 필터 (`phone_bridge/lambda_bridge/handler.py`, `f1_tui/relax_feed.py`)**: OTP·인증번호 및 진행 중 상단바/길안내 도배를 걸러내고 예약 확정·취소·리마인드와 소셜 핵심 알림만 피드에 올립니다.
+- **3단계 생활 백업 (`f1_tui/life_escalation.py`)**: 일일 자동 브리프(`brief-*`)를 제외한 요청을 `BotA`(4분 무응답) → `BotB`(추가 4분) → `LocalFallback`으로 자동 넘겨 10분 이내 응답을 보장합니다(`0600` 상태 저장).

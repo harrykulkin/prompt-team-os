@@ -11,6 +11,14 @@ from f1_tui.adapter import PluginRegistry
 from f1_tui.config import AppConfig, load_config
 from f1_tui.decision_card import approve_in_terminal, is_decision_message
 from f1_tui.relax_feed import load_relax_feed_items, load_social_feed_items, poll_feeds
+from f1_tui.ui_behavior import (
+    LayoutModeState,
+    ScrollState,
+    compute_sidebar_layout,
+    handle_mouse_wheel,
+    handle_prompt_key as _dispatch_prompt_key,
+    render_compact_week_schedule,
+)
 
 _SECRET_PATH_RE = re.compile(r"(token|secret|password|passwd|credential|private[_-]?key|\.env)", re.I)
 
@@ -57,6 +65,10 @@ class GenericF1App:
         self.social_enabled = True
         self.display_messages: list[dict[str, Any]] = []
         self.status_message = ""
+        self.show_scrollbars = True
+        self.feed_scroll = ScrollState(focus_area="prompt")
+        self.prompt_scroll = ScrollState(focus_area="prompt")
+        self.layout_mode = LayoutModeState()
 
     def _ctx(self) -> dict[str, Any]:
         return {
@@ -93,6 +105,53 @@ class GenericF1App:
 
     def approve_selected_decision(self, decision_id: str, opt_id: str = "A") -> dict[str, Any]:
         return approve_in_terminal(self.config.gate_url, decision_id, opt_id=opt_id)
+
+    def handle_prompt_key(self, text: str, key: str) -> dict[str, Any]:
+        return _dispatch_prompt_key(text, key)
+
+    def handle_wheel(self, target: str, direction: str, *, max_offset: int, step: int = 3) -> ScrollState:
+        state = self.prompt_scroll if target == "prompt" else self.feed_scroll
+        return handle_mouse_wheel(state, direction, max_offset=max_offset, step=step)
+
+    def wide_mode(self) -> bool:
+        return self.layout_mode.wide_mode()
+
+    def toggle_wide(self) -> bool:
+        return self.layout_mode.toggle_wide()
+
+    def open_search(self) -> bool:
+        return self.layout_mode.open_search()
+
+    def close_search(self) -> bool:
+        return self.layout_mode.close_search()
+
+    def open_compose(self) -> bool:
+        return self.layout_mode.open_compose()
+
+    def close_compose(self) -> bool:
+        return self.layout_mode.close_compose()
+
+    def render_week_schedule(self, week_start, events_by_date, holidays=None, *, omit_empty: bool = True) -> list[str]:
+        return render_compact_week_schedule(week_start, events_by_date, holidays, omit_empty=omit_empty)
+
+    def compute_sidebar_layout(
+        self,
+        terminal_rows: int,
+        room_count: int,
+        calendar_lines: int,
+        *,
+        left_width: int = 40,
+        right_avatar_shown: bool = False,
+        has_active_helper: bool = False,
+    ) -> dict[str, Any]:
+        return compute_sidebar_layout(
+            terminal_rows,
+            room_count,
+            calendar_lines,
+            left_width=left_width,
+            right_avatar_shown=right_avatar_shown,
+            has_active_helper=has_active_helper,
+        )
 
     def handle_slash(self, raw_cmd: str) -> dict[str, Any]:
         parts = str(raw_cmd or "").strip().split(None, 1)

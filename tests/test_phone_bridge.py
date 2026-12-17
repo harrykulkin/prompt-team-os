@@ -68,6 +68,33 @@ class TestPhoneBridge(unittest.TestCase):
         md2 = merge_monthly_markdown(md1, "threads", "2026-12", threads_recs)
         self.assertEqual(md1, md2)
 
+    def test_reservation_channel_drops_navigation_and_ongoing_noise(self):
+        env = {
+            "BRIDGE_SHARED_KEY": "shared-test-key",
+            "CHANNEL_MAP": "maps=com.example.maps,social=com.example.social",
+            "S3_BUCKET": "demo-bucket",
+        }
+        s3 = FakeS3()
+        now_ms = int(datetime(2026, 12, 17, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        items = [
+            {"pkg": "com.example.maps", "post_time": now_ms, "ongoing": True, "title": "Maps", "text": "Navigating 10 min"},
+            {"pkg": "com.example.maps", "post_time": now_ms + 1000, "title": "Maps", "text": "Turn right in 200m (ETA 5 min)"},
+            {"pkg": "com.example.maps", "post_time": now_ms + 2000, "title": "Maps", "text": "Reservation confirmed at Bistro 19:00"},
+            {"pkg": "com.example.social", "post_time": now_ms + 3000, "title": "Social", "text": "Dinner reservation reminder"},
+        ]
+        ok = handle_receive(
+            {"headers": {"X-Bridge-Key": "shared-test-key"}, "body": json.dumps({"items": items})},
+            s3_client=s3,
+            env=env,
+            now_ms=now_ms + 5000,
+        )
+        self.assertEqual(ok["statusCode"], 200)
+        summary = json.loads(ok["body"])
+        self.assertEqual((summary["stored"], summary["skipped"]), (2, 2))
+        stored_texts = [json.loads(v.decode("utf-8"))["text"] for v in s3.objects.values()]
+        self.assertTrue(any("Reservation confirmed" in t for t in stored_texts))
+        self.assertFalse(any("Turn right" in t or "Navigating" in t for t in stored_texts))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
