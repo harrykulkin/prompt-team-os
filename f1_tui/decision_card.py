@@ -26,7 +26,7 @@ def build_decide_url(
     opt_id: str | None = None,
     auto: bool = True,
 ) -> str:
-    clean_base = str(base_url or "http://127.0.0.1:8787/gate/decide").split("?", 1)[0]
+    clean_base = str(base_url or "http://localhost:8787/gate/decide").split("?", 1)[0]
     did = str(decision_id or "").strip()
     if not _DECIDE_ID_RE.fullmatch(did):
         return clean_base

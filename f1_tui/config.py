@@ -11,8 +11,8 @@ from typing import Any
 @dataclass(frozen=True)
 class AppConfig:
     workspace_dir: Path
-    gate_url: str = "http://127.0.0.1:8787/gate/decide"
-    exec_url: str = "http://127.0.0.1:8787/gate/exec"
+    gate_url: str = "http://localhost:8787/gate/decide"
+    exec_url: str = "http://localhost:8787/gate/exec"
     actors: tuple[str, ...] = ("DevBot", "OpsBot")
     feeds: tuple[dict[str, str], ...] = (
         {"name": "HNFrontpage", "url": "https://hnrss.org/frontpage"},
@@ -53,8 +53,8 @@ def load_config(
             raw = {}
 
     gate = raw.get("decision_gate") if isinstance(raw.get("decision_gate"), dict) else {}
-    gate_url = os.environ.get("GATE_URL") or str(gate.get("base_url") or "http://127.0.0.1:8787/gate/decide")
-    exec_url = os.environ.get("EXEC_URL") or str(gate.get("exec_url") or "http://127.0.0.1:8787/gate/exec")
+    gate_url = os.environ.get("GATE_URL") or str(gate.get("base_url") or "http://localhost:8787/gate/decide")
+    exec_url = os.environ.get("EXEC_URL") or str(gate.get("exec_url") or "http://localhost:8787/gate/exec")
 
     actors_raw = raw.get("actors")
     actors = tuple(str(a).strip() for a in actors_raw if str(a).strip()) if isinstance(actors_raw, list) else ("DevBot", "OpsBot")

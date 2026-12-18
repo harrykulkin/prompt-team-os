@@ -101,7 +101,7 @@ class TestSecurityHardening(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             dstore = DecisionStore(td)
             estore = ExecQueueStore(td)
-            auth = PasskeyGateAuth("hardening-test-secret-0123456789")
+            auth = PasskeyGateAuth(td)
             dstore.create("xss1", "<script>alert(1)</script>", ["A", "B"])
 
             srv = create_server("127.0.0.1", 0, decision_store=dstore, exec_store=estore, auth=auth, channel="passkey-net")
@@ -121,19 +121,17 @@ class TestSecurityHardening(unittest.TestCase):
                 srv.server_close()
 
             # Spoofed X-Channel / X-Forwarded-For headers must NOT bypass local-bot 403
-            ch = auth.create_challenge()
-            token = auth.verify_assertion(ch, {"credential_id": "c1", "signature": "sig"})
             bot_srv = create_server("127.0.0.1", 0, decision_store=dstore, exec_store=estore, auth=auth, channel="local-bot")
             t2 = threading.Thread(target=bot_srv.serve_forever, daemon=True)
             t2.start()
             try:
                 req = urllib.request.Request(
-                    f"http://127.0.0.1:{bot_srv.server_port}/api/decisions/approve",
-                    data=json.dumps({"id": "xss1", "option": "A", "content_hash": "x"}).encode("utf-8"),
+                    f"http://127.0.0.1:{bot_srv.server_port}/api/approve",
+                    data=json.dumps({"credential": {}}).encode("utf-8"),
                     method="POST",
                     headers={
                         "Content-Type": "application/json",
-                        "X-Passkey-Session": token or "",
+                        "Origin": auth.origin,
                         "X-Channel": "passkey-net",
                         "X-Forwarded-For": "10.0.0.1",
                     },

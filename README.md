@@ -1,38 +1,51 @@
 # Personal AI Team OS — design example (unverified)
 
-> **Status: example code, not a working product. Do not use it to protect anything real.**
-> **`m_gate` does not verify passkeys yet.** `PasskeyGateAuth.verify_assertion` accepts any non-empty credential id and signature. There is no registration or login route and no approve button.
+> **Status: example code, not a finished product.** Passkey signatures in `m_gate` are verified with [py_webauthn](https://github.com/duo-labs/py_webauthn), but the code has had no independent security review.
 
 A sketch of one idea: several AI agents propose work, and a human confirms risky actions from a separate channel.
 
-## What is actually here
-
-| Path | What it is | State |
-|---|---|---|
-| `m_gate/` | Decision/exec stores with SHA-256 digest checks, a small HTTP server, a local-bot vs passkey-net channel split | Passkey verification is a placeholder; not runnable from the command line |
-| `f1_tui/` | Building blocks for a terminal client (config, plugin loader, feed filtering, layout helpers) | No interactive screen yet; only `--smoke` runs |
-| `phone_bridge/` | Android notification filter sources and a Lambda relay example | No Android build files; not verified on a device |
-| `scripts/security_scan.py` | Pre-publish scan for secrets and private addresses | Runs |
-
-## What you can run today
+## Try the passkey gate
 
 ```bash
 git clone https://github.com/harrykulkin/prompt-team-os.git
 cd prompt-team-os
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python3 -m m_gate --demo
+```
+
+Open `http://localhost:8787/gate/decide` (use `localhost`, not `127.0.0.1`), register a passkey with the code printed in the terminal, then approve the sample decision. Agents submit actions to `http://127.0.0.1:8788/api/exec/request`; that listener cannot approve.
+
+For a phone you need HTTPS in front of the gate, with `--rp-id your-host --origin https://your-host`.
+
+## How approval works
+
+- Each approval needs a new signature with user verification (fingerprint, face or PIN).
+- The challenge is bound to one item and its SHA-256 digest, works once and expires after two minutes.
+- There is no reusable approval session.
+- Registration needs the one-time code from the server terminal.
+
+## Limits
+
+- **Run the gate under a different OS user or machine than your agents.** A process with the same user can edit the credential file (taking effect after a restart), the queue files or the code itself.
+- Approving only records the decision. Nothing is executed; wiring that up is yours.
+- No passkey removal UI: delete `credentials.json` in the state directory and restart.
+- `f1_tui/` has no interactive screen yet (only `--smoke`). `phone_bridge/` has no Android build files and was not verified on a device.
+
+## Tests
+
+```bash
 python3 -m unittest discover -s tests
-python3 -m f1_tui.app --smoke
 python3 scripts/security_scan.py .
 ```
 
-The tests cover the placeholder behaviour. Passing them does **not** mean the gate is secure.
-
 ## 한국어
 
-여러 AI 에이전트가 일을 제안하고, 위험한 작업은 사람이 별도 채널에서 확인하는 구조를 정리한 **예제 코드**입니다. 아직 돌아가는 제품이 아닙니다.
+여러 AI 에이전트가 일을 제안하고, 위험한 작업은 사람이 패스키(지문)로 확인하는 구조의 **예제 코드**입니다. 완성된 제품이 아니며 독립 보안 검토를 받지 않았습니다.
 
-- **패스키 검증이 아직 없습니다.** 아무 문자열이나 통과하므로 실제 보호에 쓰지 마세요.
-- 등록·로그인 경로, 승인 버튼, 터미널 화면이 없습니다.
-- 지금 되는 것은 위의 시험, `--smoke`, 노출 점검 스크립트뿐입니다.
+- 위 명령으로 게이트를 띄워 패스키 등록과 승인을 직접 해 볼 수 있습니다.
+- **게이트는 에이전트와 다른 OS 계정이나 다른 PC에서 돌리세요.** 같은 계정이면 에이전트가 파일이나 코드를 바꿀 수 있습니다.
+- 승인은 기록만 하며 실제 실행은 연결하지 않았습니다. 터미널 화면(`f1_tui`)은 아직 없습니다.
 
 ## License
 

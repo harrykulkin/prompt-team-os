@@ -1,8 +1,8 @@
-"""Standalone tests for m_gate passkey auth boundary and SHA-256 digest stores."""
+"""m_gate: real WebAuthn verification with a software authenticator, including forgeries."""
 from __future__ import annotations
 
+import hashlib
 import json
-import os
 from pathlib import Path
 import stat
 import sys
@@ -16,95 +16,153 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import cbor2  # noqa: E402  (installed with webauthn)
+from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+from webauthn.helpers import bytes_to_base64url as b64  # noqa: E402
+
 from m_gate.auth import PasskeyGateAuth  # noqa: E402
 from m_gate.server import create_server  # noqa: E402
 from m_gate.store import DecisionStore, ExecQueueStore  # noqa: E402
 
+ORIGIN = "http://localhost:8787"
 
-def _http(url: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
-    raw = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=raw, method=method, headers=headers or {})
-    if body is not None:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
+
+class Authenticator:
+    def __init__(self, cred_id: bytes = b"test-credential-0001") -> None:
+        self.key, self.cred_id, self.count = ec.generate_private_key(ec.SECP256R1()), cred_id, 0
+
+    @staticmethod
+    def _client(kind, challenge, origin):
+        return json.dumps({"type": kind, "challenge": challenge, "origin": origin}).encode()
+
+    def create(self, options, origin=ORIGIN, rp="localhost", flags=0x45):
+        n = self.key.public_key().public_numbers()
+        cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
+        data = (hashlib.sha256(rp.encode()).digest() + bytes([flags]) + (0).to_bytes(4, "big") + bytes(16)
+                + len(self.cred_id).to_bytes(2, "big") + self.cred_id + cose)
+        return {"id": b64(self.cred_id), "rawId": b64(self.cred_id), "type": "public-key", "response": {
+            "clientDataJSON": b64(self._client("webauthn.create", options["challenge"], origin)),
+            "attestationObject": b64(cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": data}))}}
+
+    def get(self, options, origin=ORIGIN, rp="localhost", flags=0x05, key=None):
+        self.count += 1
+        data = hashlib.sha256(rp.encode()).digest() + bytes([flags]) + self.count.to_bytes(4, "big")
+        client = self._client("webauthn.get", options["challenge"], origin)
+        sig = (key or self.key).sign(data + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
+        return {"id": b64(self.cred_id), "rawId": b64(self.cred_id), "type": "public-key", "response": {
+            "clientDataJSON": b64(client), "authenticatorData": b64(data), "signature": b64(sig)}}
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.td = tmp.name
+        self.decisions, self.execs = DecisionStore(self.td), ExecQueueStore(self.td)
+        self.auth = PasskeyGateAuth(self.td, origin=ORIGIN)
+        self.human, self.bot = self._serve("passkey-net"), self._serve("local-bot")
+        self.dec = self.decisions.create("dec-1", "Approve?", ["A", "B"])
+        self.device = Authenticator()
+
+    def _serve(self, channel):
+        srv = create_server("127.0.0.1", 0, decision_store=self.decisions, exec_store=self.execs, auth=self.auth, channel=channel)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}"
+
+    def post(self, path, body, base=None, origin=ORIGIN):
+        req = urllib.request.Request((base or self.human) + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Origin": origin})
         try:
-            return err.code, json.loads(err.read().decode("utf-8"))
-        finally:
-            err.close()
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as err:
+            with err:
+                return err.code, json.loads(err.read())
 
+    def enroll(self):
+        code = self.auth.new_enroll_code()
+        opts = self.post("/api/passkey/register/options", {"code": code})[1]["options"]
+        status, body = self.post("/api/passkey/register", {"code": code, "credential": self.device.create(opts)})
+        self.assertEqual(status, 200, body)
 
-class TestMGate(unittest.TestCase):
-    def test_passkey_boundary_and_digest_locks(self):
-        with tempfile.TemporaryDirectory() as td:
-            dstore = DecisionStore(td)
-            estore = ExecQueueStore(td)
-            auth = PasskeyGateAuth("test-hmac-key-0123456789abcdef")
+    def challenge(self, **over):
+        body = {"kind": "decision", "id": "dec-1", "digest": self.dec["content_hash"], "option": "A", **over}
+        status, result = self.post("/api/approve/options", body)
+        self.assertEqual(status, 200, result)
+        return result["options"]
 
-            dec = dstore.create("dec-1", "Approve public template?", ["A", "B"])
-            self.assertEqual(stat.S_IMODE(os.stat(dstore.path).st_mode), 0o600)
-            self.assertEqual(len(dstore.list_pending()), 1)
+    def approve(self, credential, **kw):
+        return self.post("/api/approve", {"credential": credential}, **kw)
 
-            ch = auth.create_challenge()
-            token = auth.verify_assertion(ch, {"credential_id": "cred-1", "signature": "sig-ok"})
-            self.assertIsNotNone(token)
-            self.assertTrue(auth.is_passkey_authenticated(channel="passkey-net", token=token))
-            # Even with a valid token, local-bot channel must never pass passkey gate!
-            self.assertFalse(auth.is_passkey_authenticated(channel="local-bot", token=token))
+    def status(self):
+        return json.loads(self.decisions.path.read_text())["items"][0]["status"]
 
-            # Tampered hash must be rejected
-            with self.assertRaises(ValueError):
-                dstore.approve("dec-1", "A", "wrong-hash")
+    def test_valid_signature_approves_once(self):
+        self.enroll()
+        credential = self.device.get(self.challenge())
+        self.assertEqual(self.approve(credential)[0], 200)
+        self.assertEqual(self.status(), "approved")
+        self.assertEqual(self.approve(credential)[0], 403)  # replay
+        self.assertEqual(stat.S_IMODE(self.auth.path.stat().st_mode), 0o600)
 
-            # Start ephemeral passkey-net server
-            srv = create_server("127.0.0.1", 0, decision_store=dstore, exec_store=estore, auth=auth, channel="passkey-net")
-            t = threading.Thread(target=srv.serve_forever, daemon=True)
-            t.start()
-            try:
-                base = f"http://127.0.0.1:{srv.server_port}"
-                st_health, j_health = _http(f"{base}/health")
-                self.assertEqual((st_health, j_health["ok"]), (200, True))
+    def test_exec_item(self):
+        self.enroll()
+        item = self.post("/api/exec/request", {"id": "ex-1", "action": "publish", "target": "demo"}, base=self.bot)[1]["item"]
+        opts = self.challenge(kind="exec", id="ex-1", digest=item["digest"], option="")
+        status, body = self.approve(self.device.get(opts))
+        self.assertEqual((status, body["item"]["status"]), (200, "confirmed"))
 
-                # Missing token -> 403
-                st_no, _ = _http(f"{base}/api/decisions/approve", method="POST",
-                                 body={"id": "dec-1", "option": "A", "content_hash": dec["content_hash"]})
-                self.assertEqual(st_no, 403)
+    def test_forgeries_are_refused(self):
+        self.enroll()
+        other = ec.generate_private_key(ec.SECP256R1())
+        cases = {
+            "other key": {"key": other},
+            "other origin": {"origin": "http://evil.example"},
+            "other rp": {"rp": "evil.example"},
+            "no user verification": {"flags": 0x01},
+        }
+        for name, kw in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.approve(self.device.get(self.challenge(), **kw))[0], 403)
+        with self.subTest("unregistered credential"):
+            self.assertEqual(self.approve(Authenticator(b"someone-else-000001").get(self.challenge()))[0], 403)
+        with self.subTest("made-up strings"):
+            self.assertEqual(self.approve({"id": "cred-1", "signature": "sig"})[0], 403)
+        with self.subTest("challenge never issued"):
+            self.assertEqual(self.approve(self.device.get({"challenge": b64(b"x" * 64)}))[0], 403)
+        self.assertEqual(self.status(), "pending")
 
-                # Valid passkey session -> 200
-                st_ok, j_ok = _http(f"{base}/api/decisions/approve", method="POST",
-                                    body={"id": "dec-1", "option": "A", "content_hash": dec["content_hash"]},
-                                    headers={"X-Passkey-Session": token})
-                self.assertEqual(st_ok, 200)
-                self.assertEqual(j_ok["decision"]["chosen"], "A")
+    def test_item_changed_after_challenge(self):
+        self.enroll()
+        credential = self.device.get(self.challenge())
+        self.decisions.create("dec-1", "Something else entirely", ["A", "B"])
+        self.assertEqual(self.approve(credential)[0], 403)
+        self.assertEqual(self.status(), "pending")
 
-                # Exec queue request & confirm
-                st_req, j_req = _http(f"{base}/api/exec/request", method="POST",
-                                      body={"id": "ex-1", "action": "publish", "target": "demo", "summary": "ok"})
-                self.assertEqual(st_req, 201)
-                digest = j_req["item"]["digest"]
-                st_ex_ok, j_ex_ok = _http(f"{base}/api/exec/approve", method="POST",
-                                          body={"id": "ex-1", "digest": digest},
-                                          headers={"X-Passkey-Session": token})
-                self.assertEqual((st_ex_ok, j_ex_ok["item"]["status"]), (200, "confirmed"))
-            finally:
-                srv.shutdown()
-                srv.server_close()
+    def test_bot_listener_and_foreign_origin_cannot_approve(self):
+        self.enroll()
+        credential = self.device.get(self.challenge())
+        self.assertEqual(self.approve(credential, base=self.bot)[0], 403)
+        self.assertEqual(self.approve(credential, origin="http://evil.example")[0], 403)
+        self.assertEqual(self.status(), "pending")
 
-            # Ephemeral local-bot server must return 403 even with a valid session header
-            bot_srv = create_server("127.0.0.1", 0, decision_store=dstore, exec_store=estore, auth=auth, channel="local-bot")
-            t2 = threading.Thread(target=bot_srv.serve_forever, daemon=True)
-            t2.start()
-            try:
-                bot_base = f"http://127.0.0.1:{bot_srv.server_port}"
-                st_bot, _ = _http(f"{bot_base}/api/exec/approve", method="POST",
-                                  body={"id": "ex-1", "digest": "x"},
-                                  headers={"X-Passkey-Session": token})
-                self.assertEqual(st_bot, 403)
-            finally:
-                bot_srv.shutdown()
-                bot_srv.server_close()
+    def test_registration_needs_the_code(self):
+        self.assertEqual(self.post("/api/passkey/register/options", {"code": "00000000"})[0], 403)
+        code = self.auth.new_enroll_code()
+        wrong = "%08d" % ((int(code) + 1) % 10**8)
+        for _ in range(5):
+            self.assertEqual(self.post("/api/passkey/register/options", {"code": wrong})[0], 403)
+        self.assertEqual(self.post("/api/passkey/register/options", {"code": code})[0], 403)  # locked
+        self.assertEqual(self.auth.registered, 0)
+
+    def test_code_works_once(self):
+        code = self.auth.new_enroll_code()
+        opts = self.post("/api/passkey/register/options", {"code": code})[1]["options"]
+        self.assertEqual(self.post("/api/passkey/register", {"code": code, "credential": self.device.create(opts)})[0], 200)
+        self.assertEqual(self.post("/api/passkey/register/options", {"code": code})[0], 403)
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@
     "ReviewerBot"
   ],
   "decision_gate": {
-    "base_url": "http://127.0.0.1:8787/gate/decide",
-    "exec_url": "http://127.0.0.1:8787/gate/exec",
+    "base_url": "http://localhost:8787/gate/decide",
+    "exec_url": "http://localhost:8787/gate/exec",
     "socket_path": "/var/run/starter/gate.sock",
     "terminal_approve_allowed": false
   },
