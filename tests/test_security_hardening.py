@@ -150,7 +150,7 @@ class TestSecurityHardening(unittest.TestCase):
 
     def test_screenshots_exist_and_have_zero_png_metadata(self):
         shots = sorted((ROOT / "assets" / "screenshots").glob("*.png"))
-        self.assertGreaterEqual(len(shots), 3)
+        # screenshots removed 2026-12-18 (they were not produced by this code); any added later are still metadata-checked
         for shot in shots:
             self.assertEqual(scan_png_metadata(shot), [], f"PNG metadata present in {shot.name}")
 
